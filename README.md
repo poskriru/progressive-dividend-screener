@@ -15,7 +15,7 @@
   - ネットキャッシュ: 流動資産＋投資有価証券×70%−負債
   - 投資効率（10年）: (EPS×10＋BPS)÷株価
 - 直近5期の非減配実績から累進配当候補を判定
-- J-Quants V2の`AdjFactor`で過去配当を現在株式ベースへ補正
+- JPX公式月次企業行動PDFの分割比率で過去配当を現在株式ベースへ補正
 - raw判定とadjusted判定を併存し、補正範囲充足時だけadjustedを採用
 - PostgreSQLへ保存し、Googleスプレッドシートへ一括出力
 - 「株式指標」「累進配当候補」等の各シートで、日付列はシートの日付値、金額は3桁区切りなどの表示書式で出力
@@ -71,7 +71,7 @@ Discord通知へ表示します。除外銘柄には、累進配当判定、配�
 初期値を使用してシートを作成します。シート作成後は、シート上の値を
 正本として使用します。不明な項目、重複、空欄、不正な数値がある場合は
 候補更新を停止し、誤った条件での出力を防ぎます。
-候補抽出では、J-Quants補正範囲が完全で、adjusted判定がTRUEの銘柄だけを
+候補抽出では、JPX補正範囲が完全で、adjusted判定がTRUEの銘柄だけを
 採用します。未取得・取得範囲不足・取得失敗・未対応アクションがある銘柄は、
 誤判定を防ぐため候補から除外し、除外理由に
 「株式分割等補正データ不足」を表示します。raw値とraw判定は監査・比較用として
@@ -80,45 +80,38 @@ raw判定、adjusted判定、補正係数、補正状態、両方の配当履歴
 
 ## 株式分割・株式併合による過去配当補正
 
-J-Quants API V2の`/v2/equities/bars/daily`から、日付単位で`AdjFactor`と
-`ExRT`を取得します。認証には`JQUANTS_API_KEY`を`x-api-key`ヘッダーで
-使用します。取得結果は以下へ保存します。
-
-- `screener.corporate_actions`: 調整係数が1以外、または`ExRT`がある日
-- `screener.jquants_adjustment_sync_status`: 銘柄別の要求・取得保証範囲
-- `screener.company_dividend_metrics_adjusted`: 調整済み直近5期指標
+調整係数の正本はJPX公式月次企業行動PDF（`source='JPX'`）です。
+`update_jpx_corporate_actions.py`が月次PDFから分割・併合の比率を読み取り、
+`screener.corporate_actions`へ保存します。月次PDFが未公開の未確定月は、
+週次のJPX現行権利一覧（`update-jpx-current-rights`）のスナップショットで
+保証し、正式PDFが公開されるまで調整範囲に含めません。
+`screener.company_dividend_metrics_adjusted`: 調整済み直近5期指標。
 
 補正では、対象決算期より後かつ基準日以前の係数をすべて掛け合わせます。
 1:2分割の`0.5`は旧配当へ掛け、複数回の分割・併合は係数の積を使います。
 権利落ち日当日の係数はその日より前の履歴へ効かせるため、SQLの境界は
 `effective_date > fiscal_period_end`です。
 
-自動補正対象は`ExRT=1`（分割・無償割当）と`ExRT=2`（併合）だけです。
-`ExRT=3`（ライツイシュー）や種別不明の非1係数は保存しますが、機械的な
-配当補正をせず`unsupported_corporate_action`とします。取得範囲が直近5期の
+自動補正対象は分割・無償割当（`ex_right_type='1'`）と併合
+（`ex_right_type='2'`）だけです。ライツイシュー（`ex_right_type='3'`）や
+種別不明の非1係数は保存しますが、機械的な配当補正をせず
+`unsupported_corporate_action`とします。月次PDFの取得範囲が直近5期の
 最古決算日以前から当日まで達していない場合は`adjustment_data_incomplete`とし、
 adjusted判定はNULLになります。raw値・raw判定は変更も上書きもしません。
 
-初回バックフィルと日次更新は、DBマイグレーション適用後に実行します。
+初期バックフィルと定期更新は、DBマイグレーション適用後に実行します。
 
 ```bash
 python src/run_database_migrations.py
-python src/update_jquants_corporate_actions.py
+python src/update_jpx_corporate_actions.py
 python src/export_database_indicators.py
 ```
 
-初回取得開始日は全銘柄の直近5期で必要な最古日を自動算出します。取得可能な
-期間がプランで不足する場合はcompleteにならず、adjusted判定を採用しません。
-検証や再取得では`JQUANTS_ADJUSTMENT_FROM`と`JQUANTS_ADJUSTMENT_TO`で期間を
-明示できます。`JQUANTS_REQUESTS_PER_MINUTE`は契約プランの上限以下に設定し、
-初期値はFreeプラン相当の5です。初回バックフィル後は取得済み終端の翌日から
-増分取得します。
-
-GitHub Actionsの「J-Quants株式分割・併合情報の更新」ワークフローから
-手動実行できます。Repository Secretの`DATABASE_URL`と`JQUANTS_API_KEY`を使用し、
-取得開始日、取得終了日、1分あたりのリクエスト数を実行時に指定します。
-初回バックフィルは取得期間を年単位に分割して実行してください。
-認証情報をコードやログへ埋め込まないでください。
+かつて補正係数の取得に使用していたJ-Quants API V2のワークフロー
+（「J-Quants株式分割・併合情報の更新」）は現在使用していません。
+調整済み判定はJPX月次PDFのみで計算され、`JQUANTS_API_KEY`がなくても
+動作します。ワークフローと過去の取得データは、J-Quantsへ再加入した際の
+代替源として保持しています。
 
 ## 株式分割等の確認対象
 
@@ -302,7 +295,7 @@ Discord通知で別途確認してください。
 ## 今後追加する機能
 
 - ライツイシュー（`ExRT=3`）など、未対応の企業行動の扱いを検討
-- 過去5年分のTDnet開示バックフィル（J-Quants TDnetアドオンは有料プランが必要）
+- 過去5年分のTDnet開示バックフィル（J-Quants不使用のため自前スクレイピングで対応）
 
 
 ## GitHub Secrets
@@ -315,7 +308,7 @@ Discord通知で別途確認してください。
 | `GOOGLE_SPREADSHEET_ID` | GoogleスプレッドシートID |
 | `DISCORD_WEBHOOK_URL` | Discord Webhook URL |
 | `EDINET_API_KEY` | EDINET APIキー |
-| `JQUANTS_API_KEY` | J-Quants APIキー |
+| `JQUANTS_API_KEY` | J-Quants APIキー（使用停止。再加入時のみ） |
 
 現時点の銘柄マスター更新処理で使用するのは、
 以下の3つです。
@@ -324,14 +317,14 @@ Discord通知で別途確認してください。
 - `GOOGLE_SPREADSHEET_ID`
 - `DISCORD_WEBHOOK_URL`
 
-EDINET APIキーは財務更新、J-Quants APIキーは株式分割・併合による
-過去配当補正で使用します。
+EDINET APIキーは財務更新で使用します。J-Quants APIキーは現在使用して
+おらず、株式分割・併合による過去配当補正はJPX公式月次企業行動PDFで
+計算します。
 
 ## データ出典
 
 - 日本取引所グループ
 - 金融庁EDINET
-- J-Quants API V2
 - 各上場会社の公式IR情報
 
 ## 注意事項
