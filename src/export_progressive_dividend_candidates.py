@@ -3,7 +3,7 @@ PostgreSQLの累進配当指標から投資条件に合う銘柄を抽出し、
 Google Sheetsの「累進配当候補」シートへランキング出力する。
 
 抽出条件はGoogle Sheetsまたは環境変数で変更できる。
-累進配当候補には、J-Quants補正範囲が完全で、
+累進配当候補には、JPX補正範囲が完全で、
 adjusted判定がTRUEの銘柄だけを採用する。
 raw値とraw判定は監査・比較用として保持するが、
 補正範囲不足時の候補判定には使用しない。
@@ -262,7 +262,7 @@ POLICY_TEXT_REASON_BY_CLASSIFICATION = {
 }
 
 RAW_DIVIDEND_CAUTION = "株式分割・併合の過年度配当は未調整"
-ADJUSTED_DIVIDEND_NOTE = "J-Quants補正範囲充足のため調整済み判定を採用"
+ADJUSTED_DIVIDEND_NOTE = "JPX補正範囲充足のため調整済み判定を採用"
 
 
 # ============================================================
