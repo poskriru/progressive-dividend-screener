@@ -20,6 +20,7 @@ sys.path.insert(
 
 from update_jpx_current_rights import (  # noqa: E402
     JpxCurrentRightsCsvSource,
+    decode_csv_content,
     get_csv_heading_identifier,
     normalize_security_code,
     parse_allocation_date_from_heading,
@@ -34,6 +35,35 @@ from update_jpx_current_rights import (  # noqa: E402
 # ============================================================
 # 共通変換
 # ============================================================
+
+
+class DecodeCsvContentTest(unittest.TestCase):
+    """JPX当月CSVの文字コード判定を検証する。"""
+
+    def test_utf8_bom_csv_is_decoded(self) -> None:
+        content = (
+            "（株）セレコーポレーション,"
+            "5078,100,1:2,2,2分の1\r\n"
+        ).encode("utf-8-sig")
+
+        text = decode_csv_content(content)
+
+        self.assertIn("セレコーポレーション", text)
+
+    def test_cp932_csv_is_still_decoded(self) -> None:
+        content = "（株）セレコ,5078\r\n".encode(
+            "cp932"
+        )
+
+        text = decode_csv_content(content)
+
+        self.assertIn("セレコ", text)
+
+    def test_invalid_bytes_raise_runtime_error(
+        self,
+    ) -> None:
+        with self.assertRaises(RuntimeError):
+            decode_csv_content(b"\x81\x30\x81\x30\xff\xfe")
 
 
 class JpxCurrentRightsCommonTest(
