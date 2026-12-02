@@ -89,6 +89,8 @@ MAX_CSV_RECORD_COUNT = 10_000
 
 FACTOR_QUANTUM = Decimal("0.0000000001")
 
+UTF_8_BOM = b"\xef\xbb\xbf"
+
 SECURITY_CODE_PATTERN = re.compile(
     r"^[0-9A-Z]{4}$"
 )
@@ -821,19 +823,38 @@ def parse_current_rights_csv_sources(
 
 
 def decode_csv_content(content: bytes) -> str:
-    """JPX CSVをWindows-31Jとして読み取る。"""
+    """
+    JPX当月CSVをデコードする。
+
+    2026年12月以降はUTF-8（BOM付き）へ変更された。
+    旧形式のWindows-31Jも引き続き受け付ける。
+    """
 
     if not isinstance(content, bytes) or not content:
         raise RuntimeError(
             "JPX当月CSVの内容が空です。"
         )
 
+    if content.startswith(UTF_8_BOM):
+        try:
+            return content.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise RuntimeError(
+                "JPX当月CSVをUTF-8として"
+                "読み取れません。"
+            ) from error
+
     try:
         return content.decode("cp932")
+    except UnicodeDecodeError:
+        pass
+
+    try:
+        return content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
         raise RuntimeError(
-            "JPX当月CSVをWindows-31Jとして"
-            "読み取れません。"
+            "JPX当月CSVをWindows-31J/UTF-8の"
+            "いずれとしても読み取れません。"
         ) from error
 
 
